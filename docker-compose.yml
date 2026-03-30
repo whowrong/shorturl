@@ -8,23 +8,48 @@ services:
     networks:
       - shortnet
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: ${WEB_MEM_LIMIT}
 
   app:
     build: ./app
     networks:
       - shortnet
     environment:
-      MYSQL_HOST: db
-      MYSQL_USER: shorturl
-      MYSQL_PASSWORD: shorturl123
-      MYSQL_DB: shorturl
+      MYSQL_HOST: ${MYSQL_HOST}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DB: ${MYSQL_DB}
       REDIS_HOST: redis
-      APP_PORT: 5000
-      BASE_URL: http://localhost:8080
+      APP_PORT: ${APP_PORT}
+      BASE_URL: ${BASE_URL}
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3).getcode()==200 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${APP_MEM_LIMIT}
 
   db:
     image: mariadb:11.8.6-noble
@@ -33,15 +58,35 @@ services:
     networks:
       - shortnet
     environment:
-      MYSQL_ROOT_PASSWORD: shorturl123
-      MYSQL_USER: shorturl
-      MYSQL_PASSWORD: shorturl123
-      MYSQL_DATABASE: shorturl
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mariadb-admin ping -h 127.0.0.1 -uroot -p${MYSQL_ROOT_PASSWORD} --silent",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${DB_MEM_LIMIT}
 
   redis:
     image: redis:7.4.8-alpine
+    restart: unless-stopped
     networks:
       - shortnet
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    mem_limit: ${REDIS_MEM_LIMIT}
 
 networks:
   shortnet: {}
